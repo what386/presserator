@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev, "feat/**", "feature/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      IDF_TARGET: esp32s3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: espressif/install-esp-idf-action@v1
+        with:
+          version: v6.1.1
+      - name: Build ESP32-S3 firmware
+        run: idf.py build

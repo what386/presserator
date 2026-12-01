@@ -1,0 +1,4 @@
+# Name,   Type, SubType, Offset, Size
+nvs,      data, nvs,      ,       0x6000
+pairing,  data, 0x40,     0xF000,  0x1000
+factory,  app,  factory,  ,       1M

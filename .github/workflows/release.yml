@@ -1,0 +1,98 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    name: Build ESP32-S3 firmware
+    runs-on: ubuntu-24.04
+    env:
+      IDF_TARGET: esp32s3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: espressif/install-esp-idf-action@v1
+        with:
+          version: v6.1.1
+      - name: Build firmware
+        run: idf.py build
+      - name: Package firmware
+        run: |
+          mkdir -p dist
+          tar -czf dist/presserator-firmware-esp32s3.tar.gz -C build \
+            flash_args bootloader/bootloader.bin partition_table/partition-table.bin presserator.bin \
+            -C ../scripts flash.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: presserator-firmware-esp32s3
+          path: dist/presserator-firmware-esp32s3.tar.gz
+          if-no-files-found: error
+
+  host:
+    name: Build Linux host (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    env:
+      HOST_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake libglib2.0-dev pkg-config
+      - name: Build and package host utility
+        run: |
+          cmake -S src/host -B build/host -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/host --parallel
+          mkdir -p dist
+          tar -czf "dist/presserator-host-linux-${HOST_ARCH}.tar.gz" -C build/host presserator-host
+      - uses: actions/upload-artifact@v7
+        with:
+          name: presserator-host-linux-${{ matrix.arch }}
+          path: dist/presserator-host-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: [firmware, host]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: presserator-*
+          path: dist
+          merge-multiple: true
+      - name: Generate checksums
+        working-directory: dist
+        run: |
+          sha256sum presserator-firmware-esp32s3.tar.gz \
+            presserator-host-linux-x86_64.tar.gz \
+            presserator-host-linux-aarch64.tar.gz > SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
